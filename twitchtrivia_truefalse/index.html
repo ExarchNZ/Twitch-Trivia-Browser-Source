@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Twitch Chat Trivia</title>
+  <link href="https://fonts.googleapis.com/css2?family=Modak&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://filedn.com/lQuq3MnzpFeRkleSBO2wVpJ/twitch_trivia/twitch_trivia_style.css">
+</head>
+<body>
+  <div id="question">Loading question...</div>
+  <div id="timer">
+  <div id="timer-bar"></div>
+</div>
+  <div>
+    <div id="true-box" class="answer-box">True: <span id="true-count">0</span></div>
+    <div id="false-box" class="answer-box">False: <span id="false-count">0</span></div>
+  </div>
+  <div id="next-question-countdown"></div>
+  <div id="correct-user-display" style="display:none; margin-top: 10px; text-align: center; font-family: 'Modak', cursive; font-size: 2em; opacity: 0; transition: opacity 1s ease;">
+    <img src="https://filedn.com/lQuq3MnzpFeRkleSBO2wVpJ/twitch_trivia/award.png" alt="Award" style="width: 24px; vertical-align: middle; margin-right: 8px;">
+    <span id="correct-user-name"></span>
+  </div>
+  <button id="pause-button">Pause</button>
+
+  <script src="https://cdn.jsdelivr.net/npm/comfy.js@latest/dist/comfy.min.js"></script>
+  <script defer>
+    document.addEventListener('DOMContentLoaded', () => {
+      //Updated: AUG 2025
+      const twitchAuth = "XXXXXXXXXXXXXXXXXXXXXXXXX";
+      const channel = "XXXXXX";
+      const clientId = "XXXXXXXXXXXXXXXXXXXXXXXXX";
+      ComfyJS.Init(channel, twitchAuth);
+      const QUESTION_DURATION = 25000;
+      const BETWEEN_QUESTION_DURATION = 20000;
+      let currentQuestionIndex = 0;
+      let questions = [];
+      let trueCount = 0;
+      let falseCount = 0;
+      let userAnswers = {};
+      let paused = false;
+      let firstCorrectUser = null;
+      let resumeNext = false;
+      let acceptingAnswers = false;
+
+      async function fetchQuestions() {
+        const res = await fetch('https://opentdb.com/api.php?amount=50&type=boolean');
+        const data = await res.json();
+        questions = data.results;
+        nextQuestion();
+      }
+
+      function nextQuestion() {
+        acceptingAnswers = true;
+        firstCorrectUser = null;
+        // Reset styles
+        document.getElementById('true-box').style.opacity = 1;
+        document.getElementById('false-box').style.opacity = 1;
+        document.getElementById('true-box').style.boxShadow = 'none';
+        document.getElementById('false-box').style.boxShadow = 'none';
+        if (paused) {
+          resumeNext = true;
+          return;
+        }
+        if (currentQuestionIndex >= questions.length) return;
+        const q = questions[currentQuestionIndex];
+        const parser = new DOMParser();
+        const decodedHTML = parser.parseFromString(q.question, 'text/html').documentElement.textContent;
+        document.getElementById('question').textContent = decodedHTML;
+        document.getElementById('question').style.opacity = 1;
+        document.getElementById('timer-bar').style.width = '100%';
+        setTimeout(() => document.getElementById('timer-bar').style.width = '0%', 50);
+        trueCount = 0;
+        falseCount = 0;
+        userAnswers = {};
+        updateCounts();
+        setTimeout(showAnswer, QUESTION_DURATION);
+
+        // Reset timer bar immediately to trigger animation
+        document.getElementById('timer-bar').style.transition = 'none';
+        document.getElementById('timer-bar').style.width = '100%';
+        void document.getElementById('timer-bar').offsetWidth; // force reflow
+        document.getElementById('timer-bar').style.transition = `width ${QUESTION_DURATION}ms linear`;
+        document.getElementById('timer-bar').style.width = '0%';
+      }
+
+      function updateCounts() {
+        document.getElementById('true-count').textContent = trueCount;
+        document.getElementById('false-count').textContent = falseCount;
+        animateCount('#true-box');
+        animateCount('#false-box');
+      }
+
+      function animateCount(id) {
+        const el = document.querySelector(id);
+        el.classList.add('shake');
+        setTimeout(() => el.classList.remove('shake'), 300);
+      }
+
+      function showAnswer() {
+        acceptingAnswers = false;
+        const correct = questions[currentQuestionIndex].correct_answer.toLowerCase();
+        const correctBox = document.getElementById(correct + '-box');
+        const wrongBox = document.getElementById((correct === 'true' ? 'false' : 'true') + '-box');
+
+        // Confetti explosion
+        const confetti = document.createElement('div');
+        confetti.style.position = 'absolute';
+        confetti.style.left = correctBox.offsetLeft + correctBox.offsetWidth / 2 + 'px';
+        confetti.style.top = correctBox.offsetTop + 'px';
+        confetti.style.width = '10px';
+        confetti.style.height = '10px';
+        confetti.style.borderRadius = '50%';
+        confetti.style.backgroundColor = '#ffffff';
+        confetti.style.zIndex = 1000;
+        confetti.style.animation = 'explode 1s forwards';
+        document.body.appendChild(confetti);
+
+        // Dim wrong box
+        wrongBox.style.opacity = 0.5;
+        correctBox.style.boxShadow = '0 0 20px 5px yellow';
+        currentQuestionIndex++;
+        if (firstCorrectUser) {
+          document.getElementById('correct-user-name').textContent = `${firstCorrectUser} got it right first!`;
+          const correctUserEl = document.getElementById('correct-user-display');
+          correctUserEl.style.display = 'block';
+          setTimeout(() => correctUserEl.style.opacity = 1, 10);
+        } else {
+          const correctUserEl = document.getElementById('correct-user-display');
+          correctUserEl.style.opacity = 0;
+          setTimeout(() => correctUserEl.style.display = 'none', 500);
+        }
+
+        let countdown = Math.floor(BETWEEN_QUESTION_DURATION / 1000);
+        const countdownEl = document.getElementById('next-question-countdown');
+        countdownEl.style.display = 'block';
+        countdownEl.textContent = `Next Question in: ${countdown}s`;
+        const countdownInterval = setInterval(() => {
+          countdown--;
+          countdownEl.textContent = `Next Question in: ${countdown}s`;
+        }, 1000);
+
+        setTimeout(() => {
+          clearInterval(countdownInterval);
+          countdownEl.textContent = '';
+          document.getElementById('correct-user-display').style.display = 'none';
+          countdownEl.style.display = 'none';
+          document.getElementById('question').style.opacity = 0;
+          if (paused) {
+            resumeNext = true;
+          } else {
+            nextQuestion();
+          }
+        }, BETWEEN_QUESTION_DURATION);
+      }
+
+      document.getElementById('pause-button').addEventListener('click', () => {
+        paused = !paused;
+        document.getElementById('pause-button').textContent = paused ? 'Resume' : 'Pause';
+        if (!paused && resumeNext) {
+          resumeNext = false;
+          nextQuestion();
+        }
+      });
+
+      ComfyJS.onChat = (user, message, flags, self, extra) => {
+        if (self || !acceptingAnswers) return;
+        const username = user.toLowerCase();
+        const response = message.trim().toLowerCase();
+        if (userAnswers[username]) return;
+        if (response === 'true') {
+          trueCount++;
+          userAnswers[username] = 'true';
+          if (!firstCorrectUser && questions[currentQuestionIndex].correct_answer.toLowerCase() === 'true') {
+            firstCorrectUser = username;
+          }
+          updateCounts();
+        } else if (response === 'false') {
+          falseCount++;
+          userAnswers[username] = 'false';
+          if (!firstCorrectUser && questions[currentQuestionIndex].correct_answer.toLowerCase() === 'false') {
+            firstCorrectUser = username;
+          }
+          updateCounts();
+        }
+      };
+
+      fetchQuestions();
+    });
+  </script>
+</body>
+</html>
