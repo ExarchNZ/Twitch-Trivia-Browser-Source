@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Twitch Trivia Game</title>
+  <script src="https://cdn.jsdelivr.net/npm/comfy.js@latest/dist/comfy.min.js"></script>
+  <style>
+    :root {
+      --pastel-blue: #a0c4ff;
+      --pastel-pink: #ffadad;
+      --pastel-green: #caffbf;
+      --pastel-yellow: #fdffb6;
+      --pastel-purple: #d0bfff;
+      --text-dark: #333;
+    }
+    body {
+      font-family: 'Segoe UI', sans-serif;
+      text-align: center;
+      padding: 20px;
+      background-color: var(--pastel-purple);
+      color: var(--text-dark);
+    }
+    #questionBox, .option, #timerBar, #leaderboard {
+      border: 2px solid #000;
+      border-radius: 20px;
+      padding: 50px;
+      margin: 10px auto;
+      max-width: 80%;
+      background-color: var(--pastel-yellow);
+      box-shadow: 3px 3px 6px rgba(0,0,0,0.2);
+    }
+    #questionBox {
+      font-size: 4.0em;
+      background-color: var(--pastel-blue);
+      text-align: justify;
+      font-weight: bolder;
+    }
+    .option {
+      display: inline-flex;
+      justify-content: flex-start;
+      align-items: center;
+      width: 40%;
+      margin: 10px;
+      font-size: 4em;
+      font-weight: bold;
+      cursor: pointer;
+      background-color: var(--pastel-green);
+      transition: transform 0.2s, opacity 0.3s;
+    }
+    .option span:first-child {
+      font-family: monospace;
+      font-size: 1.4em;
+      background: #fff;
+      color: #000;
+      padding: 0.1em 0.4em;
+      border-radius: 10px;
+      margin-right: 0.4em;
+      display: inline-block;
+      min-width: 1.5em;
+      text-align: center;
+    }
+    .dimmed {
+      opacity: 0.3;
+    }
+    #timerBar {
+      height: 5vh;
+      max-height: 5vh;
+      font-size: 7vh;
+      padding-bottom: 40px;
+      padding-top: 10px;
+      background-color: var(--pastel-pink);
+      position: relative;
+      overflow: hidden;
+    }
+    #timerFill {
+      background: green;
+      opacity: 60%;
+      height: 100%;
+      width: 100%;
+      position: absolute;
+      left: 0;
+      top: 0;
+      transition: width linear;
+    }
+    #leaderboard {
+      width: 400px;
+      float: right;
+      text-align: left;
+      font-size: 2.0em;
+      height: auto;
+      font-weight: bold;
+      background-color: var(--pastel-pink);
+    }
+    @keyframes shake {
+      0% { transform: translate(1px, 0); }
+      25% { transform: translate(-2px, 0); }
+      50% { transform: translate(2px, 0); }
+      75% { transform: translate(-1px, 0); }
+      100% { transform: translate(0, 0); }
+    }
+    .shake {
+      animation: shake 0.3s;
+    }
+  </style>
+</head>
+<body>
+  <div id="questionBox">Question will appear here</div>
+  <div id="timerBar"><div id="timerFill"></div><span id="timerText">40</span></div>
+  <div class="option" data-option="A" id="boxA"><span>A</span><span id="optionA">Option A</span></div>
+  <div class="option" data-option="B" id="boxB"><span>B</span><span id="optionB">Option B</span></div><br>
+  <div class="option" data-option="C" id="boxC"><span>C</span><span id="optionC">Option C</span></div>
+  <div class="option" data-option="D" id="boxD"><span>D</span><span id="optionD">Option D</span></div>
+  <div id="leaderboard">Leaderboard</div>
+
+  <script>
+    const twitchAuth = "XXXXXXXXXXXXXXX";
+    const channel = "XXXXXXXXXXXX";
+    const clientId = "XXXXXXXXXXXXXXXXXXXX";
+    ComfyJS.Init(channel, twitchAuth);
+
+    let currentQuestion = 0;
+    let questions = [];
+    let acceptingAnswers = false;
+    let timerInterval;
+    let timeLeft = 40;
+    let scores = {};
+    let correctAnswer = "";
+    let answeredUsers = new Set();
+
+    fetch("https://opentdb.com/api.php?amount=50&difficulty=medium&type=multiple")
+      .then(res => res.json())
+      .then(data => {
+        questions = data.results;
+        nextQuestion();
+      });
+
+    function nextQuestion() {
+      if (currentQuestion >= questions.length) return;
+
+      clearDimmed();
+      answeredUsers.clear();
+      const q = questions[currentQuestion];
+      const options = [...q.incorrect_answers];
+      const correctIndex = Math.floor(Math.random() * 4);
+      options.splice(correctIndex, 0, q.correct_answer);
+      correctAnswer = String.fromCharCode(65 + correctIndex); // A, B, C, D
+
+      document.getElementById("questionBox").innerHTML = `${q.question}`;
+      document.getElementById("optionA").innerHTML = options[0];
+      document.getElementById("optionB").innerHTML = options[1];
+      document.getElementById("optionC").innerHTML = options[2];
+      document.getElementById("optionD").innerHTML = options[3];
+
+      startTimer();
+      acceptingAnswers = true;
+      currentQuestion++;
+    }
+
+    function startTimer() {
+      timeLeft = 40;
+      document.getElementById("timerFill").style.width = "100%";
+      document.getElementById("timerText").textContent = timeLeft;
+      clearInterval(timerInterval);
+      timerInterval = setInterval(() => {
+        timeLeft--;
+        document.getElementById("timerText").textContent = timeLeft;
+        document.getElementById("timerFill").style.width = (timeLeft * 2.5) + "%";
+        if (timeLeft <= 0) {
+          clearInterval(timerInterval);
+          acceptingAnswers = false;
+          showCorrect();
+        }
+      }, 1000);
+    }
+
+    function showCorrect() {
+      const boxes = ["A", "B", "C", "D"];
+      boxes.forEach(letter => {
+        if (letter !== correctAnswer) {
+          document.getElementById("box" + letter).classList.add("dimmed");
+        }
+      });
+      setTimeout(() => {
+        clearDimmed();
+        nextQuestion();
+      }, 5000);
+    }
+
+    function clearDimmed() {
+      ["A", "B", "C", "D"].forEach(letter => {
+        document.getElementById("box" + letter).classList.remove("dimmed");
+      });
+    }
+
+    function shakeBox(letter) {
+      const box = document.getElementById("box" + letter);
+      if (!box) return;
+      box.classList.add("shake");
+      setTimeout(() => box.classList.remove("shake"), 300);
+    }
+
+    ComfyJS.onChat = (user, message, flags, self, extra) => {
+      if (!acceptingAnswers || answeredUsers.has(user)) return;
+      const answer = message.trim().toUpperCase();
+      if (["A", "B", "C", "D"].includes(answer)) {
+        answeredUsers.add(user);
+        shakeBox(answer);
+        if (answer === correctAnswer) {
+          scores[user] = (scores[user] || 0) + 1;
+          updateLeaderboard();
+        }
+      }
+    };
+
+    function updateLeaderboard() {
+      const board = Object.entries(scores)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 5)
+        .map(([user, score]) => `${user}: ${score}`)
+        .join("<br>");
+      document.getElementById("leaderboard").innerHTML = "<strong>Leaderboard</strong><br>" + board;
+    }
+  </script>
+</body>
+</html>
